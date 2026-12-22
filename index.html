@@ -301,7 +301,7 @@ function isVietnameseVoice(voice) {
 
 function isLikelyFemaleVoice(voice) {
   const name = String(voice.name || "").toLocaleLowerCase("vi-VN")
-    .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return /hoai ?my|hoaimy|female|woman|nu\b|linh|mai\b|thuy|ngoc|lan\b|huong|trang\b|yen\b/.test(name);
 }
 
