@@ -294,6 +294,23 @@ function normalize(text) {
     .trim();
 }
 
+// Ưu tiên giọng nữ tiếng Việt; không để trình duyệt tự rơi về giọng nam.
+function isVietnameseVoice(voice) {
+  return /^vi([-_]|$)/i.test(voice.lang || "");
+}
+
+function isLikelyFemaleVoice(voice) {
+  const name = String(voice.name || "").toLocaleLowerCase("vi-VN")
+    .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+  return /hoai ?my|hoaimy|female|woman|nu\b|linh|mai\b|thuy|ngoc|lan\b|huong|trang\b|yen\b/.test(name);
+}
+
+function getTeacherVoice() {
+  const selected = voices.find(v => v.voiceURI === $("voiceSelect").value);
+  if (selected && isVietnameseVoice(selected) && isLikelyFemaleVoice(selected)) return selected;
+  return voices.find(v => isVietnameseVoice(v) && isLikelyFemaleVoice(v)) || null;
+}
+
 function speak(text, rate = 0.8) {
   if (!("speechSynthesis" in window) || !window.SpeechSynthesisUtterance) {
     setStatus("micStatus", "Thiết bị chưa hỗ trợ đọc văn bản thành tiếng.", "error");
@@ -302,17 +319,22 @@ function speak(text, rate = 0.8) {
   const content = String(text || "").trim();
   if (!content) return;
 
+  // Chờ trình duyệt nạp danh sách giọng trước khi phát.
+  if (!voices.length) loadVoices();
+  const teacherVoice = getTeacherVoice();
+  if (!teacherVoice) {
+    setStatus("micStatus", "Thiết bị hiện chưa cung cấp giọng nữ tiếng Việt. Ứng dụng không tự chuyển sang giọng nam; hãy thử tải lại trang hoặc dùng thiết bị có giọng nữ tiếng Việt.", "error");
+    return;
+  }
+
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(content);
-  utterance.lang = "vi-VN";
+  utterance.lang = teacherVoice.lang || "vi-VN";
+  utterance.voice = teacherVoice;
   utterance.rate = Math.max(0.5, Math.min(1.2, Number(rate) || 0.8));
 
-  const selectedVoice = $("voiceSelect").value;
-  const voice = voices.find(v => v.voiceURI === selectedVoice);
-  if (voice) utterance.voice = voice;
-
   utterance.onerror = () => {
-    setStatus("micStatus", "Không phát được giọng đọc. Hãy kiểm tra âm lượng hoặc thử lại.", "error");
+    setStatus("micStatus", "Không phát được giọng cô giáo. Hãy tải lại trang hoặc kiểm tra giọng đọc của thiết bị.", "error");
   };
   window.speechSynthesis.speak(utterance);
 }
@@ -324,19 +346,27 @@ function loadVoices() {
   const previous = select.value;
   select.innerHTML = "";
 
-  const defaultOption = document.createElement("option");
-  defaultOption.value = "";
-  defaultOption.textContent = "Giọng tiếng Việt mặc định của thiết bị";
-  select.appendChild(defaultOption);
+  const femaleVoices = voices.filter(v => isVietnameseVoice(v) && isLikelyFemaleVoice(v));
+  if (!femaleVoices.length) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "Chưa tìm thấy giọng nữ tiếng Việt trên thiết bị";
+    select.appendChild(option);
+    return;
+  }
 
-  voices.filter(v => /^vi([-_]|$)/i.test(v.lang)).forEach(v => {
+  femaleVoices.forEach(v => {
     const option = document.createElement("option");
     option.value = v.voiceURI;
     option.textContent = `${v.name} (${v.lang})`;
     select.appendChild(option);
   });
 
-  if ([...select.options].some(o => o.value === previous)) select.value = previous;
+  if ([...select.options].some(o => o.value === previous)) {
+    select.value = previous;
+  } else {
+    select.selectedIndex = 0;
+  }
 }
 
 function renderLesson() {
@@ -526,13 +556,15 @@ function evaluateSpeech(spoken) {
 
   if ("speechSynthesis" in window && window.SpeechSynthesisUtterance) {
     window.speechSynthesis.cancel();
+    const teacherVoice = getTeacherVoice();
+    if (!teacherVoice) {
+      setStatus("micStatus", "Thiết bị hiện chưa có giọng nữ tiếng Việt. Phần nhận xét vẫn hiển thị trên màn hình.", "error");
+      return;
+    }
     const utterance = new SpeechSynthesisUtterance(voice);
-    utterance.lang = "vi-VN";
+    utterance.lang = teacherVoice.lang || "vi-VN";
+    utterance.voice = teacherVoice;
     utterance.rate = 0.85;
-
-    const selectedVoice = $("voiceSelect").value;
-    const selected = voices.find(v => v.voiceURI === selectedVoice);
-    if (selected) utterance.voice = selected;
 
     utterance.onend = () => {
       if (score < 60 && text) {
